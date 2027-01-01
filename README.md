@@ -1,8 +1,9 @@
 # Anime Downloader
 
 A small desktop app for cartoonsarea.cc. Search the SUB/DUB catalog, select
-seasons, choose a folder, and download. Interrupted downloads resume from their
-`.part` files. If the English dub site is unavailable, the SUB catalog still works.
+seasons, choose a folder, and download. Downloads run in the background, so you can
+keep browsing and download several series at once. Interrupted downloads resume
+from their `.part` files. If the English dub site is unavailable, the SUB catalog still works.
 
 ## Download
 
@@ -18,7 +19,9 @@ SmartScreen appears; on macOS, right-click the app and choose **Open**. If macOS
 still blocks it, allow it in **System Settings → Privacy & Security → Open Anyway**.
 
 Downloads are stored as `<chosen folder>/<SeriesName>/NN-Title.mp4`.
-Use **Cancel** to stop, then select the same folder to resume later.
+**View downloads** shows every download. Use **Cancel** to stop one and **Resume**
+to continue it. After you close the app, download the series to the same folder
+again to resume.
 
 ## Build
 

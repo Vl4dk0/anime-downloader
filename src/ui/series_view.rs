@@ -1,9 +1,13 @@
 use super::{
     catalog_view::padded_notice,
+    jobs::Job,
     theme::{self, ROW_HEIGHT},
-    widgets, App, Job, LocalEvent, Screen,
+    widgets, App, LocalEvent, Screen,
 };
-use anime_downloader::{download::safe_name, engine::Request};
+use anime_downloader::{
+    download::safe_name,
+    engine::{JobId, Request},
+};
 use eframe::egui::{self, Align, Layout, RichText, Sense};
 
 impl App {
@@ -177,21 +181,22 @@ impl App {
             .filter(|(_, ticked)| *ticked)
             .map(|(season, _)| season.clone())
             .collect();
-        match safe_name(&series.title) {
-            Ok(name) => {
-                self.job = Job {
-                    folder: folder.join(name),
-                    ..Job::default()
-                };
-                self.screen = Screen::Progress;
-                self.error = None;
-                self.send(Request::StartDownload {
-                    series,
-                    seasons,
-                    folder,
-                });
+        let directory = match safe_name(&series.title) {
+            Ok(name) => folder.join(name),
+            Err(error) => {
+                self.error = Some(format!("{error:#}"));
+                return;
             }
-            Err(error) => self.error = Some(format!("{error:#}")),
-        }
+        };
+        let id = JobId(self.next_job);
+        self.next_job += 1;
+        self.jobs.push(Job::new(id, series, directory.clone()));
+        self.screen = Screen::Catalog;
+        self.error = None;
+        self.send(Request::StartDownload {
+            id,
+            seasons,
+            directory,
+        });
     }
 }

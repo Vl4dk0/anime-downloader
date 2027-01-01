@@ -1,4 +1,4 @@
-use super::DISCOVERY_CONCURRENCY;
+use super::{DISCOVERY_CONCURRENCY, DOWNLOAD_CONCURRENCY};
 use anyhow::{anyhow, Context, Result};
 use reqwest::Client;
 use std::{fmt, sync::Arc, time::Duration};
@@ -13,6 +13,9 @@ const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/53
 pub struct Http {
     pub client: Client,
     discovery: Arc<Semaphore>,
+    /// Shared by all jobs, so load on the site stays fixed; its FIFO order lets
+    /// jobs take turns.
+    pub downloads: Arc<Semaphore>,
 }
 
 pub fn build_client() -> Result<Http> {
@@ -26,6 +29,7 @@ pub fn build_client() -> Result<Http> {
     Ok(Http {
         client,
         discovery: Arc::new(Semaphore::new(DISCOVERY_CONCURRENCY)),
+        downloads: Arc::new(Semaphore::new(DOWNLOAD_CONCURRENCY)),
     })
 }
 

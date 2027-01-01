@@ -1,56 +1,30 @@
 mod catalog_view;
-mod progress_view;
+mod downloads_view;
+mod jobs;
 mod series_view;
 mod theme;
 mod widgets;
 
 use anime_downloader::{
-    engine::{self, Event, Request},
+    engine::{self, Event, JobId, Request},
     site::{catalog, http::Http, Season, Series},
 };
 use catalog_view::SectionState;
 use eframe::egui;
-use std::{
-    collections::BTreeMap,
-    path::PathBuf,
-    sync::mpsc,
-    time::{Duration, Instant},
-};
+use jobs::Job;
+use std::{path::PathBuf, sync::mpsc, time::Duration};
 use tokio::{runtime::Runtime, sync::mpsc::UnboundedSender};
 
-#[derive(PartialEq)]
 enum Screen {
     Catalog,
     Series,
-    Progress,
+    Downloads,
 }
 struct Selection {
     series: Series,
     seasons: Vec<(Season, bool)>,
     loading: bool,
     error: Option<String>,
-}
-struct ActiveFile {
-    name: String,
-    size: Option<u64>,
-    bytes: u64,
-    sampled_bytes: u64,
-    sampled_at: Instant,
-    speed: f64,
-}
-enum FileState {
-    Active(ActiveFile),
-    Done,
-    Skipped,
-    Failed { name: String, error: String },
-}
-#[derive(Default)]
-struct Job {
-    total: usize,
-    files: BTreeMap<usize, FileState>,
-    folder: PathBuf,
-    finished: bool,
-    cancelled: bool,
 }
 enum LocalEvent {
     DefaultFolder(Option<PathBuf>),
@@ -75,7 +49,9 @@ pub struct App {
     opening_folder: bool,
     error: Option<String>,
     pending_link: Option<String>,
-    job: Job,
+    /// In start order.
+    jobs: Vec<Job>,
+    next_job: u64,
 }
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, runtime: Runtime, http: Http) -> Self {
@@ -105,7 +81,8 @@ impl App {
             opening_folder: false,
             error: None,
             pending_link: None,
-            job: Job::default(),
+            jobs: Vec::new(),
+            next_job: 0,
         };
         app.send(Request::LoadCatalog);
         app
@@ -114,6 +91,9 @@ impl App {
         if self.requests.send(request).is_err() {
             self.error = Some("Background engine stopped. Close and reopen the app.".into());
         }
+    }
+    fn job_mut(&mut self, id: JobId) -> Option<&mut Job> {
+        self.jobs.iter_mut().find(|job| job.id == id)
     }
     fn select_series(&mut self, series: Series) {
         self.screen = Screen::Series;
@@ -155,50 +135,10 @@ impl App {
                         }
                     }
                 }
-                Event::JobQueued { total } => self.job.total = total,
-                Event::FileStarted { id, name, size } => {
-                    self.job.files.insert(
-                        id,
-                        FileState::Active(ActiveFile {
-                            name,
-                            size,
-                            bytes: 0,
-                            sampled_bytes: 0,
-                            sampled_at: Instant::now(),
-                            speed: 0.0,
-                        }),
-                    );
-                }
-                Event::FileProgress { id, bytes } => {
-                    if let Some(FileState::Active(file)) = self.job.files.get_mut(&id) {
-                        let elapsed = file.sampled_at.elapsed().as_secs_f64();
-                        if file.bytes == 0 || bytes < file.sampled_bytes {
-                            file.sampled_bytes = bytes;
-                            file.sampled_at = Instant::now();
-                            file.speed = 0.0;
-                        } else if elapsed >= 0.3 {
-                            file.speed = bytes.saturating_sub(file.sampled_bytes) as f64 / elapsed;
-                            file.sampled_bytes = bytes;
-                            file.sampled_at = Instant::now();
-                        }
-                        file.bytes = bytes;
+                Event::Job { id, event } => {
+                    if let Some(job) = self.job_mut(id) {
+                        job.apply(event);
                     }
-                }
-                Event::FileDone { id } => {
-                    self.job.files.insert(id, FileState::Done);
-                }
-                Event::FileSkipped { id } => {
-                    self.job.files.insert(id, FileState::Skipped);
-                }
-                Event::FileFailed { id, name, error } => {
-                    self.job.files.insert(id, FileState::Failed { name, error });
-                }
-                Event::FileRemoved { id } => {
-                    self.job.files.remove(&id);
-                }
-                Event::Finished { cancelled } => {
-                    self.job.finished = true;
-                    self.job.cancelled = cancelled;
                 }
             }
         }
@@ -263,21 +203,28 @@ impl eframe::App for App {
         self.poll();
         self.error_banner(ctx);
         match self.screen {
-            Screen::Catalog => self.catalog_view(ctx),
-            Screen::Series => self.series_view(ctx),
-            Screen::Progress => self.progress_view(ctx),
+            Screen::Catalog => {
+                self.downloads_bar(ctx);
+                self.catalog_view(ctx);
+            }
+            Screen::Series => {
+                self.downloads_bar(ctx);
+                self.series_view(ctx);
+            }
+            Screen::Downloads => self.downloads_view(ctx),
         }
         if let Some(url) = self.pending_link.take() {
             self.open_link(ctx, url);
         }
-        if self.screen == Screen::Progress && !self.job.finished {
+        // Speeds decay with time, so bars need repaints even without events.
+        if self.jobs.iter().any(Job::is_running) {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }
 }
 impl Drop for App {
     fn drop(&mut self) {
-        let _ = self.requests.send(Request::Cancel);
+        let _ = self.requests.send(Request::Shutdown);
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_timeout(Duration::from_secs(1));
         }
