@@ -43,8 +43,7 @@ must not prevent SUB browsing. Handle series that list episodes without seasons.
   errors to the UI, including an explanation when expected listing entries vanish.
 - No `unwrap`/`expect` outside static selectors and tests.
 - Doc comments explain intent and design reasons, not obvious function behavior.
-- Keep tests few and meaningful (about 12); fixtures or a loopback server only, no
-  external network or GUI tests.
+- Keep tests few and meaningful (about 6–8); fixtures only, no network or GUI tests.
 - Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`, and `cargo build --release` before completing implementation work.
 
