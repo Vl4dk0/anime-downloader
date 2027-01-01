@@ -39,7 +39,7 @@ pub async fn load_section(
     let mut results = stream::iter(letters.into_iter().map(|letter| async move {
         let result = fetch_html(client, &letter.url, ATTEMPTS, cancel)
             .await
-            .map(|body| html::listing(&body, &letter.url));
+            .map(|body| parse_letter(&body, &letter.url, kind));
         (letter, result)
     }))
     .buffer_unordered(DISCOVERY_CONCURRENCY);
@@ -48,8 +48,8 @@ pub async fn load_section(
     let mut last_error = None;
     while let Some((letter, result)) = results.next().await {
         anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
-        let entries = match result {
-            Ok(entries) => entries,
+        let found = match result {
+            Ok(found) => found,
             Err(error) => {
                 tracing::warn!(
                     ?kind,
@@ -62,15 +62,11 @@ pub async fn load_section(
                 continue;
             }
         };
-        for entry in entries {
-            if seen.insert(entry.url.clone()) {
-                series.push(Series {
-                    title: entry.name,
-                    url: entry.url,
-                    kind,
-                });
-            }
-        }
+        series.extend(
+            found
+                .into_iter()
+                .filter(|series| seen.insert(series.url.clone())),
+        );
     }
     if series.is_empty() {
         if let Some(error) = last_error {
@@ -79,6 +75,17 @@ pub async fn load_section(
         bail!("no series found");
     }
     Ok(series)
+}
+
+pub fn parse_letter(body: &str, letter: &Url, kind: Kind) -> Vec<Series> {
+    html::listing(body, letter)
+        .into_iter()
+        .map(|entry| Series {
+            title: entry.name,
+            url: html::child_folder(letter, entry.url),
+            kind,
+        })
+        .collect()
 }
 
 /// The UI has room for a few words per unavailable section, not a URL-laden

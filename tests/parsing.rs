@@ -1,6 +1,7 @@
 use anime_downloader::{
     download::{clean_filename, safe_name},
     site::{
+        catalog::parse_letter,
         html,
         series::{parse_seasons, season_number},
         Kind, Series,
@@ -40,6 +41,28 @@ fn section_and_letter_preserve_names_and_resolve_protocol_relative_links() {
     assert!(entries
         .iter()
         .any(|entry| entry.name == "Naruto Shippuden" && entry.url == series().url));
+}
+
+#[test]
+fn links_into_a_series_or_season_open_its_folder() {
+    let letter = Url::parse(ROOT).unwrap().join("F-Subbed-Series/").unwrap();
+    let found = parse_letter(
+        include_str!("fixtures/letter-deep-link.html"),
+        &letter,
+        Kind::Sub,
+    );
+    let urls: Vec<_> = found.iter().map(|series| series.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        [
+            format!("{letter}Food-Wars-Subbed-Videos/"),
+            format!("{letter}Free-Subbed-Videos/"),
+        ]
+    );
+    let body = r#"<div class="directory-list"><a class="directory-item" href="Naruto-Shippuden-Season-01-Subbed-Videos//USER-DATA/Episode 17/.php"><span class="item-name">Season 01</span></a></div>"#;
+    let seasons = parse_seasons(body, &series()).unwrap();
+    assert_eq!(seasons[0].url, season_url());
+    assert_eq!(seasons[0].number, Some(1));
 }
 
 #[test]
@@ -108,6 +131,10 @@ fn episode_and_file_pages_resolve_the_real_video() {
     let video = html::download_link(include_str!("fixtures/file.html"), &file).unwrap();
     assert!(video.path().contains("/USER-DATA/"));
     assert!(video.path().ends_with("01%20Homecoming.mp4"));
+    let upper = |page: &str| page.replace(".mp4", ".MP4");
+    let file = html::episode_file(&upper(include_str!("fixtures/episode.html")), &episode).unwrap();
+    assert!(html::is_video_page(&file));
+    html::download_link(&upper(include_str!("fixtures/file.html")), &file).unwrap();
 }
 
 #[test]
@@ -116,15 +143,15 @@ fn malformed_links_are_skipped_and_duplicates_are_removed() {
     let body = r#"<div class="directory-list">
       <a class="directory-item" href="http://[invalid"><span class="item-name">Bad</span></a>
       <a class="directory-item" href="javascript:alert(1)">Bad</a>
-      <a class="directory-item" href="/good/"><span class="item-name"> </span></a>
-      <a class="directory-item" href="/good/"><span class="item-name"> Good  Name </span></a>
-      <a class="directory-item" href="/good/">Duplicate</a>
-      <a class="directory-item" href="/empty/"><span class="item-name"> </span></a>
+      <a class="directory-item" href="good/"><span class="item-name"> </span></a>
+      <a class="directory-item" href="good/"><span class="item-name"> Good  Name </span></a>
+      <a class="directory-item" href="good/">Duplicate</a>
+      <a class="directory-item" href="empty/"><span class="item-name"> </span></a>
       </div>"#;
     let entries = html::entries(body, &base).unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].name, "Good Name");
-    assert_eq!(entries[0].url.as_str(), "https://www.cartoonsarea.cc/good/");
+    assert_eq!(entries[0].url.as_str(), format!("{ROOT}good/"));
 }
 
 #[test]
@@ -132,8 +159,10 @@ fn missing_expected_entries_explain_a_changed_layout() {
     let base = Url::parse(ROOT).unwrap();
     // A catalog letter page may legitimately list nothing.
     assert!(html::listing("<p>empty</p>", &base).is_empty());
+    let suggestions = include_str!("fixtures/letter.html");
     for error in [
         html::entries("<p>empty</p>", &base).unwrap_err(),
+        html::entries(suggestions, &series().url).unwrap_err(),
         html::episode_file("<p>empty</p>", &base).unwrap_err(),
         html::download_link("<p>empty</p>", &base).unwrap_err(),
     ] {

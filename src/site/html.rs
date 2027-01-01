@@ -12,12 +12,13 @@ static NAME: Lazy<Selector> =
 static PAGINATION: Lazy<Selector> =
     Lazy::new(|| Selector::parse("a.tab-btn[href]").expect("static pagination selector"));
 static EPISODE_FILE: Lazy<Selector> = Lazy::new(|| {
-    Selector::parse("div.directory-list a.directory-item[href$=\".mp4.php\"]")
+    Selector::parse("div.directory-list a.directory-item[href$=\".mp4.php\" i]")
         .expect("static episode selector")
 });
 /// Selects on what the link does, because the site's styling classes change.
-static DOWNLOAD: Lazy<Selector> =
-    Lazy::new(|| Selector::parse("a[download][href$=\".mp4\"]").expect("static download selector"));
+static DOWNLOAD: Lazy<Selector> = Lazy::new(|| {
+    Selector::parse("a[download][href$=\".mp4\" i]").expect("static download selector")
+});
 
 #[derive(Debug)]
 pub struct LayoutError {
@@ -28,7 +29,7 @@ impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "no {} found on {}; site layout may have changed",
+            "no {} found on {}; the page may be empty or the site layout may have changed",
             self.expected, self.url
         )
     }
@@ -93,8 +94,17 @@ fn links(
 
 /// Unlike `entries`, an empty result is valid: the site serves some catalog
 /// letters (e.g. "X") as a well-formed page with no series in it.
+///
+/// An empty series page suggests other series in the same markup, so only links
+/// inside the page's own folder count.
 pub fn listing(html: &str, base: &Url) -> Vec<Entry> {
     links(html, base, &CONTENT, false, true)
+        .into_iter()
+        .filter(|entry| {
+            let inside = entry.url.path().strip_prefix(base.path());
+            inside.is_some_and(|path| !path.is_empty())
+        })
+        .collect()
 }
 
 pub fn entries(html: &str, base: &Url) -> Result<Vec<Entry>> {
@@ -107,6 +117,23 @@ pub fn entries(html: &str, base: &Url) -> Result<Vec<Entry>> {
         .into());
     }
     Ok(entries)
+}
+
+/// Series and seasons are folders directly under the page that lists them, but
+/// the site links some of them to a broken page inside the folder.
+pub fn child_folder(listing: &Url, url: Url) -> Url {
+    listing
+        .make_relative(&url)
+        .as_deref()
+        .and_then(|path| path.split_once('/'))
+        .filter(|(folder, inside)| *folder != ".." && !inside.is_empty())
+        .and_then(|(folder, _)| listing.join(&format!("{folder}/")).ok())
+        .unwrap_or(url)
+}
+
+/// The site mixes `.mp4.php` and `.MP4.php`.
+pub fn is_video_page(url: &Url) -> bool {
+    url.path().to_ascii_lowercase().ends_with(".mp4.php")
 }
 
 pub fn pagination(html: &str, base: &Url) -> Vec<Url> {

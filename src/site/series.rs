@@ -19,7 +19,10 @@ pub fn season_number(url: &Url) -> Option<u32> {
 }
 
 pub fn parse_seasons(body: &str, series: &Series) -> Result<Vec<Season>> {
-    let entries = html::entries(body, &series.url)?;
+    let mut entries = html::entries(body, &series.url)?;
+    for entry in &mut entries {
+        entry.url = html::child_folder(&series.url, entry.url.clone());
+    }
     if entries
         .iter()
         .any(|entry| season_number(&entry.url).is_some())
@@ -98,7 +101,7 @@ pub async fn episodes(
 pub async fn resolve(http: &Http, episode: &Url, cancel: &CancellationToken) -> Result<Url> {
     let body = fetch_html(http, episode, RETRIES, cancel).await?;
     // Some live seasons link straight to .mp4.php without an episode directory.
-    let file = if episode.path().ends_with(".mp4.php") {
+    let file = if html::is_video_page(episode) {
         return html::download_link(&body, episode);
     } else {
         html::episode_file(&body, episode)?
