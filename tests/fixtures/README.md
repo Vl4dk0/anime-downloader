@@ -1,5 +1,6 @@
-Trimmed live cartoonsarea.cc captures, fetched with curl on 2026-10-12.
-Only listing, pagination, and download anchors are retained.
+Trimmed live cartoonsarea.cc captures, fetched with curl on 2026-10-12
+(`file.html`: 2027-01-01). Only listing, pagination, video, and download elements
+are retained.
 
 - `section.html`: https://www.cartoonsarea.cc/Japanese-Dubbed-Videos/
 - `letter.html`: https://www.cartoonsarea.cc/Japanese-Dubbed-Videos/N-Subbed-Series/

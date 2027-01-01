@@ -15,8 +15,9 @@ static EPISODE_FILE: Lazy<Selector> = Lazy::new(|| {
     Selector::parse("div.directory-list a.directory-item[href$=\".mp4.php\"]")
         .expect("static episode selector")
 });
+/// Selects on what the link does, because the site's styling classes change.
 static DOWNLOAD: Lazy<Selector> =
-    Lazy::new(|| Selector::parse("a.download-btn[href]").expect("static download selector"));
+    Lazy::new(|| Selector::parse("a[download][href$=\".mp4\"]").expect("static download selector"));
 
 #[derive(Debug)]
 pub struct LayoutError {
