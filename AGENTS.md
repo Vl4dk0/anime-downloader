@@ -44,6 +44,9 @@ must not prevent SUB browsing. Handle series that list episodes without seasons.
 - No `unwrap`/`expect` outside static selectors and tests.
 - Doc comments explain intent and design reasons, not obvious function behavior.
 - Keep tests few and meaningful (about 6–8); fixtures only, no network or GUI tests.
+  The exception is `tests/live_layout.rs`, which walks random series on the real site.
+  It is ignored by default, so an outage cannot fail CI. Run it before a release:
+  `cargo test --test live_layout -- --ignored --nocapture`.
 - Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`, and `cargo build --release` before completing implementation work.
 
